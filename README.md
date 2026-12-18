@@ -184,44 +184,48 @@ docker push <user>/<repo>:<tag>
 
 ## 4. Minikube & `kubectl` Hands-On Workflow
 
-### Step 1: Start Minikube
+### Quick 3-Command Workflow
 
-Make sure Docker Desktop/Engine is running first, then start your local cluster:
+Once Docker is running and you are logged into Docker Hub (`docker login`), the full deploy-and-run cycle in this project is:
 
 ```bash
 minikube start
-minikube status
+npm run deploy
+minikube service kubernetes-demo-api-service
 ```
 
-*(Optional)* Open the visual Kubernetes dashboard in a new terminal:
-```bash
-minikube dashboard
-```
+#### What Each Command Does Under the Hood
 
-### Step 2: Deploy the App
+1. **`minikube start`**
+   - Boots the local single-node Kubernetes cluster (Control Plane + Worker Node) and configures `kubectl` context to `minikube`.
+   - Check status anytime with `minikube status`, or open the UI with `minikube dashboard`.
+2. **`npm run deploy`** *(runs `sh deploy.sh`)*
+   - Builds the image from `Dockerfile` (`docker build -t rahilmaiyani/kubernetes-demo-api:latest .`).
+   - Pushes it to Docker Hub (`docker push ...`). *(Note: if you forked this repo, update `USERNAME` in [deploy.sh](deploy.sh) and `image:` in [k8s/deployment.yaml](k8s/deployment.yaml), or see the local-build tip below.)*
+   - Applies [k8s/deployment.yaml](k8s/deployment.yaml) and [k8s/service.yaml](k8s/service.yaml) via `kubectl apply`.
+   - Prints `kubectl get pods`, `kubectl get services`, and `kubectl get service kubernetes-demo-api-service`.
+3. **`minikube service kubernetes-demo-api-service`**
+   - Creates a local tunnel to the `NodePort` service and opens its URL in your browser. *(On Windows with the Docker driver, keep this terminal open so the tunnel stays active.)*
 
-> **Important Note on Images:** [k8s/deployment.yaml](k8s/deployment.yaml) points to `rahilmaiyani/kubernetes-demo-api:latest`.
-> - If you want to deploy **without** editing anything, Kubernetes will pull that public image from Docker Hub.
-> - If you edit `index.js` and want Minikube to run **your own local build** without pushing to Docker Hub, load it into Minikube directly (or update `USERNAME` in [deploy.sh](deploy.sh) and `image:` in [k8s/deployment.yaml](k8s/deployment.yaml)).
+---
 
-**Path A — Apply existing manifests (or use `deploy.sh`):**
-```bash
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/service.yaml
-```
-*(Or run `npm run deploy` / `sh deploy.sh` if you are logged into Docker Hub under your own `USERNAME`.)*
+### Alternative: Test Local Code Changes Without Pushing to Docker Hub
 
-**Path B — Build & test local code changes in Minikube (no Docker Hub push needed):**
+If you edit `index.js` and don't want to push to Docker Hub:
+
 ```powershell
 # PowerShell: point Docker CLI at Minikube's internal Docker daemon
 & minikube -p minikube docker-env --shell powershell | Invoke-Expression
 
 # Build using the exact image tag referenced in k8s/deployment.yaml
 docker build -t rahilmaiyani/kubernetes-demo-api:latest .
-```
-*(On Bash/macOS/Linux, use `eval $(minikube docker-env)` instead of the PowerShell line. Also set `imagePullPolicy: IfNotPresent` or `Never` in `k8s/deployment.yaml` so Kubernetes uses your local image instead of pulling `:latest` from Docker Hub.)*
 
-### Step 3: Verify Pods & Services
+# Apply manifests directly (set imagePullPolicy: IfNotPresent or Never in k8s/deployment.yaml)
+kubectl apply -f k8s/
+```
+*(On Bash/macOS/Linux, use `eval $(minikube docker-env)` instead of the PowerShell line.)*
+
+### Verify Pods & Observe Load Balancing
 
 ```bash
 kubectl get deployments
@@ -231,20 +235,12 @@ kubectl get services
 
 Wait until both Pods show `STATUS: Running` and `READY: 1/1`.
 
-### Step 4: Access the Service & Observe Load Balancing
-
-Because `k8s/service.yaml` uses `type: NodePort`, expose it with Minikube:
-
-```bash
-minikube service kubernetes-demo-api-service --url
-```
-
-Copy the printed URL (or use port-forwarding as an alternative):
+*(Alternative to `minikube service`)* You can also forward port `3000` directly:
 ```bash
 kubectl port-forward service/kubernetes-demo-api-service 3000:3000
 ```
 
-Hit `http://localhost:3000/` multiple times—notice the `pod` field in the JSON response alternates between your two replica Pod names:
+Refresh the URL multiple times—notice the `pod` field in the JSON response alternates between your two replica Pod names:
 ```json
 {
   "message": "Hello, World! from container",
@@ -254,7 +250,7 @@ Hit `http://localhost:3000/` multiple times—notice the `pod` field in the JSON
 }
 ```
 
-### Step 5: Practice Scaling, Rolling Updates & Rollbacks
+### Practice Scaling, Rolling Updates & Rollbacks
 
 ```bash
 # Scale up to 4 replicas, then back to 2
@@ -262,7 +258,7 @@ kubectl scale deployment/kubernetes-demo-api --replicas=4
 kubectl get pods -w
 kubectl scale deployment/kubernetes-demo-api --replicas=2
 
-# Trigger a restart / rollout and inspect history
+# Trigger a restart / rollout (also forces pods to re-pull :latest after `npm run deploy`)
 kubectl rollout restart deployment/kubernetes-demo-api
 kubectl rollout status deployment/kubernetes-demo-api
 kubectl rollout history deployment/kubernetes-demo-api
@@ -271,7 +267,7 @@ kubectl rollout history deployment/kubernetes-demo-api
 kubectl rollout undo deployment/kubernetes-demo-api
 ```
 
-### Step 6: Clean Up
+### Clean Up
 
 ```bash
 # Delete the app's Kubernetes resources
